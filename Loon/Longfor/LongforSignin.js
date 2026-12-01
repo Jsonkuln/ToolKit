@@ -18,7 +18,8 @@ const CONFIG = {
     SCRIPT_NAME: '龙湖签到',
     TOKEN_KEY: 'longfor_token',
     RISK_TOKEN_KEY: 'longfor_risktoken',
-    ACW_COOKIE: "acw_tc=276aede117516477058858009e29e85ba7429dd0c2a1b3c6f8c5a55d36958a",
+    ACW_COOKIE_KEY: 'longfor_acw_cookie',
+    ACW_COOKIE_DEFAULT: "acw_tc=276aede117516477058858009e29e85ba7429dd0c2a1b3c6f8c5a55d36958a",
     DEBUG_MODE: false,
     RETRY_COUNT: 3,
     RETRY_DELAY: 2000,
@@ -182,7 +183,22 @@ function isMatch(obj, reg) {
     return !!(obj && obj?.method !== 'OPTIONS' && obj?.url.match(reg))
 }
 
+// 获取请求头（大小写不敏感）
+function getHeader(headers, name) {
+    if (!headers) return ''
+    const target = String(name).toLowerCase()
+    for (const key of Object.keys(headers)) {
+        if (key.toLowerCase() === target) {
+            return headers[key] || ''
+        }
+    }
+    return ''
+}
+
+let doneCalled = false
 function done(value = {}) {
+    if (doneCalled) return
+    doneCalled = true
     if (typeof $done !== 'undefined') {
         $done(value)
     }
@@ -212,12 +228,13 @@ async function doLotteryCheckIn() {
     log(`开始执行抽奖签到，token: ${sanitizeToken(token)}`)
 
     try {
+        const acw_cookie = getVal(CONFIG.ACW_COOKIE_KEY, CONFIG.ACW_COOKIE_DEFAULT)
         const headers = createHeaders(token, {
-            'Cookie': 'acw_tc=276aede117516477058858009e29e85ba7429dd0c2a1b3c6f8c5a55d36958a',
+            'Cookie': acw_cookie,
             'Origin': 'https://llt.longfor.com',
             'Referer': 'https://llt.longfor.com/',
             'X-LF-DXRisk-Source': '2',
-            'X-LF-DXRisk-Token': '686808d2zGtwOykELsEwuul5epDPUIFcSTYY0Xr1',
+            'X-LF-DXRisk-Token': getVal(CONFIG.RISK_TOKEN_KEY),
             'bucode': 'L00602',
             'channel': 'L0',
             'x-gaia-api-key': '2f9e3889-91d9-4684-8ff5-24d881438eaf'
@@ -292,12 +309,12 @@ async function performLottery(headers) {
 }
 
 function getToken() {
-    if (isMatch($request, /\/supera\/member\/api\/bff\/pages\/v\d+_\d+_\d+\/v1\/user-info/)) {
+    if (isMatch($request, /\/supera\/member\/api\/bff\/pages\/v\d+(?:_\d+)*\/v1\/user-info/)) {
         log('开始获取token')
         
         try {
             const headers = $request.headers
-            const token = headers["lmToken"] || headers["lmtoken"] || headers["LMTOKEN"] || ""
+            const token = getHeader(headers, 'lmToken') || getHeader(headers, 'lmtoken') || getHeader(headers, 'LMTOKEN') || ""
 
             if (!token) {
                 notify("获取token失败", "请检查请求header中是否包含lmToken")
@@ -327,13 +344,15 @@ function getToken() {
         
         try {
             const resHead = $response.headers
-            // const _cooie = headers[""]
-            const _riskToken = resHead["ETag"]
+            const _etag = getHeader(resHead, 'ETag')
+            const _riskToken = _etag ? String(_etag).replace(/^"|"$/g, '') : ''
 
             const currentRiskToken = getVal(CONFIG.RISK_TOKEN_KEY)
             if (_riskToken && _riskToken !== currentRiskToken) {
                 setVal(CONFIG.RISK_TOKEN_KEY, _riskToken)
                 log(`risktoken获取成功: ${_riskToken}`)
+            } else if (!_riskToken) {
+                log('未获取到risktoken(ETag为空)')
             }
             
         }catch (error) {
@@ -351,7 +370,7 @@ async function doSignIn(_activityNo=CONFIG.ACTIVITY.SIGN_IN_NO) {
         return false
     }
     const risktoken = getVal(CONFIG.RISK_TOKEN_KEY)
-    const acw_cookie = getVal(CONFIG.ACW_COOKIE)
+    const acw_cookie = getVal(CONFIG.ACW_COOKIE_KEY, CONFIG.ACW_COOKIE_DEFAULT)
 
     log(`开始执行签到，token: ${sanitizeToken(token)}`)
 
@@ -395,14 +414,14 @@ async function doSignIn(_activityNo=CONFIG.ACTIVITY.SIGN_IN_NO) {
 }
 
 // 主执行逻辑
-if (isRequest()) {
-    // 请求阶段：获取token
+if (isResponse()) {
+    // 响应阶段：获取设备risktoken（Loon 的 http-response 同时存在 $request，需优先判断）
     getToken()
     done()
-} else if (isResponse()) {
-    // 获取riskToken
-    getToken();
-    done();  
+} else if (isRequest()) {
+    // 请求阶段：获取用户token
+    getToken()
+    done()
 } else {
     // 定时任务阶段：执行签到和抽奖
     (async () => {
