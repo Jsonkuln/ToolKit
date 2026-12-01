@@ -1,7 +1,7 @@
 #!name=龙湖签到
 #!desc=定时任务及Token获取
 #!author=yujc
-#!homepage=https://github.com/Jsonkuln/ToolKit/tree/master
+#!homepage=https://github.com/Jsonkuln/ToolKit/tree/main
 #!tag=定时任务
 
 # ================ 占位 Boxjs订阅 ================
@@ -9,18 +9,21 @@
 # 更新时间：
 
 [Argument]
-CaptureToken_Account = switch,false,tag=[开关] 获取账号Token,desc=是否启用此处修改
-CaptureToken_Device = switch,false,tag=[开关] 获取设备Token,desc=是否启用此处修改
-RunTime = input,"30 10 * * *",tag=自定义执行时间,desc=可手动更改脚本运行时间，默认早上10点半
+Debug = switch, false, tag="[调试] 日志模式", desc="开启后输出详细日志，排查问题时打开"
+LotteryEnabled = switch, true, tag="[开关] 抽奖流程", desc="关闭后只做签到，不执行抽奖"
+CaptureToken_Account = switch, false, tag="[抓包] 获取账号Token", desc="开启后打开龙湖APP（个人中心）即可自动更新Token"
+CaptureRiskToken = switch, true, tag="[抓包] 获取风控Token", desc="从签到/抽奖请求头自动抓取 x-lf-dxrisk-token"
+RunTime = input, "30 10 * * *", tag="自定义执行时间", desc="cron 表达式，默认为每天早上10点30分"
 
 [Script]
-# 龙湖签到
+# 定时任务：日常签到 + 抽奖 + 小程序签到
+cron "{RunTime}" script-path=https://raw.githubusercontent.com/Jsonkuln/ToolKit/main/Loon/Longfor/LongforSignin.js, argument=Debug={Debug}&Lottery={LotteryEnabled}, tag=日常签到以及抽奖, timeout=60
 
-cron {RunTime} script-path=https://raw.githubusercontent.com/Jsonkuln/ToolKit/main/Loon/Longfor/LongforSignin.js, tag=日常签到以及抽奖, timeout=60
+# 抓取账号 Token（登录后访问个人中心触发）
+http-request ^https?:\/\/gw2c-hw-open\.longfor\.com\/supera\/member\/api\/bff\/pages\/v\d+(?:_\d+)*\/v1\/user-info script-path=https://raw.githubusercontent.com/Jsonkuln/ToolKit/main/Loon/Longfor/LongforSignin.js, argument=Debug={Debug}, tag=用户Token, timeout=30, enable={CaptureToken_Account}
 
-http-response ^https?:\/\/ly-sta\.longhu\.net\/udid\/c1\/\? script-path=https://raw.githubusercontent.com/Jsonkuln/ToolKit/main/Loon/Longfor/LongforSignin.js, tag=设备Token, timeout=30, enable={CaptureToken_Device}
-
-http-request ^https?:\/\/gw2c-hw-open\.longfor\.com\/supera\/member\/api\/bff\/pages\/v\d+(?:_\d+)*\/v1\/user-info script-path=https://raw.githubusercontent.com/Jsonkuln/ToolKit/main/Loon/Longfor/LongforSignin.js, tag=用户Token, timeout=30, enable={CaptureToken_Account}
+# 抓取风控 Token（签到/抽奖请求的请求头 x-lf-dxrisk-token）
+http-request ^https?:\/\/gw2c-hw-open\.longfor\.com\/(lmarketing-task-api-mvc-prod\/openapi\/task\/v1\/signature\/clock|llt-gateway-prod\/api\/v1\/activity\/auth\/lottery\/(sign|click)) script-path=https://raw.githubusercontent.com/Jsonkuln/ToolKit/main/Loon/Longfor/LongforSignin.js, argument=Debug={Debug}, tag=风控Token, timeout=30, enable={CaptureRiskToken}
 
 [MITM]
-hostname = gw2c-hw-open.longfor.com, ly-sta.longhu.net
+hostname = gw2c-hw-open.longfor.com
