@@ -11,8 +11,12 @@
  * - 改进错误处理和重试机制
  * - 优化日志系统
  * - 代码结构重构
+<<<<<<< HEAD
  * - DEBUG_MODE / LOTTERY_ENABLED 支持通过 Loon 插件参数($argument)动态调整
  * - risktoken 从签到/抽奖请求头 x-lf-dxrisk-token 抓取并持久化
+=======
+ * - risktoken 改为从签到接口响应头 x-lf-dxrisk-token 自动获取
+>>>>>>> 7c3018bc16942753d042f42ae7e0c6a33e955ae4
  */
 
 // 配置常量
@@ -22,12 +26,21 @@ const CONFIG = {
     RISK_TOKEN_KEY: 'longfor_risktoken',
     ACW_COOKIE_KEY: 'longfor_acw_cookie',
     ACW_COOKIE_DEFAULT: 'acw_tc=276077e817779125889622227e1c6f095814175d5ceef4e6644d143240dd2b',
+<<<<<<< HEAD
     // 以下两项可被插件参数覆盖（见 parseArgument）
     DEBUG_MODE: false,
     LOTTERY_ENABLED: true,
     RETRY_COUNT: 3,
     RETRY_DELAY: 2000,
     REQUEST_TIMEOUT: 10000,
+=======
+    DEBUG_MODE: true,
+    RETRY_COUNT: 3,
+    RETRY_DELAY: 2000,
+    REQUEST_TIMEOUT: 10000,
+    // 抽奖流程开关（活动下线或报错时可置为 false）
+    LOTTERY_ENABLED: true,
+>>>>>>> 7c3018bc16942753d042f42ae7e0c6a33e955ae4
 
     // API 配置
     API: {
@@ -259,6 +272,7 @@ function createHeaders(token, extraHeaders = {}) {
     }
 }
 
+<<<<<<< HEAD
 // 从 App 请求头抓取风控 token（x-lf-dxrisk-token）
 function captureRiskToken() {
     const riskToken = String(getHeader($request.headers, 'x-lf-dxrisk-token') || '').trim()
@@ -266,12 +280,27 @@ function captureRiskToken() {
         logDebug('请求头未包含 x-lf-dxrisk-token')
         return
     }
+=======
+// 从签到响应头中同步 risktoken
+function syncRiskToken(response) {
+    const headers = (response && response.headers) ? response.headers : {}
+    let riskToken = getHeader(headers, 'x-lf-dxrisk-token')
+    if (!riskToken) {
+        logDebug('响应头未返回 x-lf-dxrisk-token')
+        return ''
+    }
+    riskToken = String(riskToken).trim()
+>>>>>>> 7c3018bc16942753d042f42ae7e0c6a33e955ae4
     if (riskToken !== getVal(CONFIG.RISK_TOKEN_KEY)) {
         setVal(CONFIG.RISK_TOKEN_KEY, riskToken)
         log(`risktoken已更新: ${riskToken.substring(0, 12)}...`)
     } else {
         logDebug('risktoken未变化')
     }
+<<<<<<< HEAD
+=======
+    return riskToken
+>>>>>>> 7c3018bc16942753d042f42ae7e0c6a33e955ae4
 }
 
 // 抽奖签到 + 抽奖
@@ -296,6 +325,7 @@ async function doLotteryCheckIn() {
             'bucode': 'L00602',
             'channel': 'L0',
             'x-gaia-api-key': '2f9e3889-91d9-4684-8ff5-24d881438eaf'
+<<<<<<< HEAD
         }
         if (riskToken) {
             extraHeaders['X-LF-DXRisk-Token'] = riskToken
@@ -303,6 +333,9 @@ async function doLotteryCheckIn() {
             log('本地暂无risktoken，抽奖请求将不携带风控头')
         }
         const headers = createHeaders(token, extraHeaders)
+=======
+        })
+>>>>>>> 7c3018bc16942753d042f42ae7e0c6a33e955ae4
 
         const signInOptions = {
             url: CONFIG.API.LOTTERY_SIGN,
@@ -315,6 +348,12 @@ async function doLotteryCheckIn() {
 
         log("开始执行抽奖活动签到...")
         const signInResult = await httpPost(signInOptions)
+        // 抽奖接口同样会下发新的 risktoken
+        const newRiskToken = syncRiskToken(signInResult.response)
+        if (newRiskToken) {
+            headers['X-LF-DXRisk-Token'] = newRiskToken
+        }
+
         const signInData = JSON.parse(signInResult.data)
 
         if (signInData.code === "0000") {
@@ -347,6 +386,7 @@ async function performLottery(headers) {
     try {
         log("开始执行抽奖...")
         const lotteryResult = await httpPost(lotteryOptions)
+        syncRiskToken(lotteryResult.response)
         const lotteryData = JSON.parse(lotteryResult.data)
 
         if (lotteryData.code === "0000") {
@@ -366,6 +406,7 @@ async function performLottery(headers) {
     }
 }
 
+<<<<<<< HEAD
 // 抓包阶段：账号 token / 风控 token
 function handleCapture() {
     // 1. 账号 token（登录后个人中心接口）
@@ -409,6 +450,41 @@ function handleCapture() {
         } catch (error) {
             logError('获取risktoken失败', error)
         }
+=======
+// 抓包阶段：获取账号 token
+function getToken() {
+    if (!isMatch($request, /\/supera\/member\/api\/bff\/pages\/v\d+(?:_\d+)*\/v1\/user-info/)) {
+        return
+    }
+
+    log('开始获取token')
+
+    try {
+        const headers = $request.headers
+        const token = getHeader(headers, 'lmToken')
+
+        if (!token) {
+            notify("获取token失败", "请检查请求header中是否包含lmToken")
+            logError("获取token失败", `所有header字段: ${JSON.stringify(headers)}`)
+            return
+        }
+
+        const currentToken = getVal(CONFIG.TOKEN_KEY)
+        if (!currentToken) {
+            setVal(CONFIG.TOKEN_KEY, token)
+            notify("首次获取token成功", `token: ${sanitizeToken(token)}`)
+            log(`首次获取token成功: ${token}`)
+        } else if (currentToken !== token) {
+            setVal(CONFIG.TOKEN_KEY, token)
+            notify("token已更新", `新token: ${sanitizeToken(token)}`)
+            log(`token已更新: ${token}`)
+        } else {
+            logDebug(`token未变化: ${sanitizeToken(token)}`)
+        }
+    } catch (error) {
+        notify("获取token失败", `处理token时出错: ${error.message}`)
+        logError("获取token失败", error)
+>>>>>>> 7c3018bc16942753d042f42ae7e0c6a33e955ae4
     }
 }
 
@@ -437,11 +513,19 @@ async function doSignIn(_activityNo = CONFIG.ACTIVITY.SIGN_IN_NO) {
             'X-LF-DXRisk-Captcha-Token': 'undefined',
             'X-LF-DXRisk-Source': '2'
         }
+<<<<<<< HEAD
         // risktoken 由 App 请求头抓取，首次运行可能还没有，先不携带
         if (risktoken) {
             extraHeaders['X-LF-DXRisk-Token'] = risktoken
         } else {
             log('本地暂无risktoken（请先打开龙湖APP触发一次签到请求），本次不携带风控头')
+=======
+        // 首次运行时可能还没有 risktoken，先不携带，等响应头下发
+        if (risktoken) {
+            extraHeaders['X-LF-DXRisk-Token'] = risktoken
+        } else {
+            log('本地暂无risktoken，本次请求将不携带，等待响应头下发')
+>>>>>>> 7c3018bc16942753d042f42ae7e0c6a33e955ae4
         }
 
         const options = {
@@ -451,6 +535,10 @@ async function doSignIn(_activityNo = CONFIG.ACTIVITY.SIGN_IN_NO) {
         }
 
         const result = await httpPost(options)
+
+        // 关键：risktoken 从签到接口响应头 x-lf-dxrisk-token 获取并持久化
+        syncRiskToken(result.response)
+
         const data = JSON.parse(result.data)
 
         if (data.code === 200 || data.code === "0000") {
@@ -471,8 +559,13 @@ async function doSignIn(_activityNo = CONFIG.ACTIVITY.SIGN_IN_NO) {
 
 // 主执行逻辑
 if (isRequest()) {
+<<<<<<< HEAD
     // 抓包阶段：获取账号 token / 风控 token
     handleCapture()
+=======
+    // 抓包阶段：获取账号 token
+    getToken()
+>>>>>>> 7c3018bc16942753d042f42ae7e0c6a33e955ae4
     done()
 } else {
     // 定时任务阶段：执行签到和抽奖
@@ -487,7 +580,11 @@ if (isRequest()) {
 
             log(`开始执行签到和抽奖，token: ${sanitizeToken(token)}`)
 
+<<<<<<< HEAD
             // 1. 常规签到
+=======
+            // 1. 常规签到（同时刷新 risktoken）
+>>>>>>> 7c3018bc16942753d042f42ae7e0c6a33e955ae4
             await doSignIn()
             await sleep(1000)
 
@@ -495,7 +592,11 @@ if (isRequest()) {
             if (CONFIG.LOTTERY_ENABLED) {
                 await doLotteryCheckIn()
             } else {
+<<<<<<< HEAD
                 log("抽奖流程已关闭(LotteryEnabled=false)")
+=======
+                log("抽奖流程已关闭(LOTTERY_ENABLED=false)")
+>>>>>>> 7c3018bc16942753d042f42ae7e0c6a33e955ae4
             }
 
             await sleep(Math.random() * 5000 + 3000)
